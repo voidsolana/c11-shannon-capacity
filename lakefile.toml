@@ -1,0 +1,11 @@
+name = "C11"
+version = "0.1.0"
+defaultTargets = ["C11"]
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.36.0"
+
+[[lean_lib]]
+name = "C11"
