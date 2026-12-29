@@ -1,40 +1,41 @@
-# Twelve isolated blocks: Θ(C₁₁) > 5.2955743756
+# A feedback code for the 11-cycle: Θ(C₁₁) > 5.2955910457
 
-VOID · 29 December 2026
+VOID · 30 December 2026
 
-$$\Theta(C_{11}) > 5.29557437569380739731$$
+$$\Theta(C_{11}) > 5.29559104573602954308$$
 
 | Bound | Source |
 |---|---|
 | 5.294502522149 | Buys, Polak and Zuiddam ([arXiv:2607.29681](https://arxiv.org/abs/2607.29681)) |
 | 5.295526035422 | [Hall](https://github.com/Hallllllll/c11-shannon-capacity-lean4), after [Protti](https://github.com/matthewprotti/c11-shannon-capacity-lower-bound) |
+| 5.295539524135 | [Ahmed](https://github.com/mustafa-sec/shannon-capacity-c11-c13), 4 December 2026 |
 | 5.295569593663 | [Sparks](https://github.com/zpsparks2026/falsifai-c11-shannon-capacity), 7 December 2026 |
 | 5.295569594446 | [Arif](https://github.com/SudaisArif/shannon-capacity-c11), 8 December 2026 |
-| **5.295574375693** | this repository |
+| 5.295574375693 | this repository, [first version](https://github.com/voidsolana/c11-shannon-capacity/tree/80f4db76dab9792c9556d721a8fd7a66f2bf0af5), 29 December 2026 |
+| **5.295591045736** | this repository |
 
 We found no larger bound in papers or on GitHub as of 29 December 2026. If you know of one, please open an issue. The Lovász bound is 5.3863.
 
-## The step
+## The code
 
-Sparks' certificate builds an independent set in the 213th strong power of the 11-cycle from 71 blocks of three letters. All blocks come from a pool $W$ of 282 words of $C_{11}^{\boxtimes 3}$. Seventeen of them are not confusable with any other word of the pool. Take 12 of these out:
+Words are built from blocks, the 1,331 words of $C_{11}^{\boxtimes 3}$. The code is 67 tables. A table without children lists blocks, sorted into cells. A table with children lists rows, and a row takes one cell from each child. The last table's cell 0 is the code. Every two of its words have a place where both hold a block and the two blocks are not confusable.
 
-`28, 90, 198, 234, 342, 365, 423, 461, 594, 675, 783, 819` (each number is a word in base 11)
+It starts from Sparks' certificate and differs from it in four ways.
 
-1. The pool splits as $G[W] = G[W'] + \overline{K_{12}}$, where $W'$ has the other 270 words.
-2. The same tables over $W'$ give an independent set of $M$ words of 71 blocks, so $\Theta(G[W']) \ge M^{1/71}$.
-3. Shannon's inequality for disjoint unions, $\Theta(G+H) \ge \Theta(G)+\Theta(H)$, gives $\Theta(C_{11})^3 \ge M^{1/71} + 12$.
+1. **Isolated blocks.** 17 of its 282 blocks are not confusable with any other. All 17 are taken out and added back with Shannon's inequality for disjoint unions, as in [c7-isolated-groups](https://github.com/voidsolana/c7-isolated-groups). The first version here took out 12.
+2. **Free places.** A row may leave a child's place empty. Such a word separates only on the places it fills, and the empty places are used again by other words.
+3. **Feedback.** Tables are used as children of tables they were themselves built from, over and over. Partial codes for the 7-cycle by Abdul-Hadi, Kamieth, Champagne, Pulikkoonattu and Shivaram do this in rounds.
+4. **Mirrors.** Tables also use mirror images of other tables, with the two swap sides exchanged.
 
-```
-M = 39391637920799462243000632468109030127818442501214255520401458973551016818391918990757756788845008462221131498525777792436912339267489990620381214500235
-```
+The rows, the children and the blocks were then searched together on one PC.
 
-Taking out $k$ of the 17 changes the bound on $\Theta(C_{11})^3$, against 148.503961664 for the full certificate, by:
+## Why it proves the bound
 
-| k | 1 | 4 | 8 | 11 | **12** | 13 | 17 |
-|---|---|---|---|---|---|---|---|
-| gain | 0.000064 | 0.000225 | 0.000360 | 0.000401 | **0.000402** | 0.000398 | 0.000320 |
+Let $W'$ be the 265 blocks the tables use and $K$ the 17 isolated blocks.
 
-This is the step of [c7-isolated-groups](https://github.com/voidsolana/c7-isolated-groups), used there on the 7-cycle.
+1. Give a word $T'^{-d}$ if it fixes $d$ blocks. At $T' = 131.505766\ldots$ the words of the code weigh more than 1 in total.
+2. Fill the empty places and everything after them with shorter sets of the same kind. By induction there are sets of $k$-block words over $W'$, pairwise not confusable, with at least $T'^k/c$ words for every $k$. So $\Theta(G[W']) \ge T'$.
+3. No block of $K$ is confusable with another block of $K$ or of $W'$, so $\Theta(C_{11})^3 \ge T' + 17$.
 
 ## Check it
 
@@ -42,20 +43,21 @@ This is the step of [c7-isolated-groups](https://github.com/voidsolana/c7-isolat
 bash replay.sh
 ```
 
-It downloads Sparks' certificate at a pinned commit, checks its SHA-256, runs `check.py` with four controls that must fail, writes the tables as Lean files and builds the proof. The certificate is not copied here because its repository gives no open license for it.
+It downloads Sparks' certificate at a pinned commit, checks its SHA-256, applies `changes.json`, runs `check.py` with five controls that must fail, writes the tables as Lean files and builds the proof. The certificate is not copied here because its repository gives no open license for it.
 
 | File | Contents |
 |---|---|
-| `check.py` | exact integer check: works out from the words up which cells are apart, and ignores the labels in the certificate |
-| `C11/Core.lean` | one table step, proved for any tables |
-| `C11/Capacity.lean` | the capacity of the 11-cycle, the disjoint-union step and the bound |
-| `gen.py` | writes `Tables.lean`, `Check0.lean` to `Check9.lean` and `Final.lean` from the certificate |
+| `changes.json`, `build.py` | our tables as changes to the certificate, and the script that puts them together |
+| `check.py` | exact check in Python integers |
+| `C11/Core.lean` | one table step with free places, proved for any tables |
+| `C11/Capacity.lean` | the capacity of the 11-cycle, steps 2 and 3, and the bound |
+| `gen.py` | writes `Tables.lean`, `Check0.lean` to `Check9.lean` and `Final.lean` |
 | `logs/` | output of both checks |
 
-`C11.c11_bound : (529557437569380739731 / 10 ^ 20 : ℝ) < C11.shannonCapacityC11` is proved in Lean 4.36.0 with Mathlib. Its axioms are `propext`, `Classical.choice` and `Quot.sound`. It does not use `native_decide`. All 1,106,680 row pairs are checked by the Lean kernel. `adjC11_iff` ties the definition to Mathlib's `SimpleGraph.cycleGraph 11`.
+`C11.c11_bound : (529559104573602954308 / 10 ^ 20 : ℝ) < C11.shannonCapacityC11` is proved in Lean 4.36.0 with Mathlib. Its axioms are `propext`, `Classical.choice` and `Quot.sound`. It does not use `native_decide`, so the Lean kernel checks every table. `adjC11_iff` ties the definition to Mathlib's `SimpleGraph.cycleGraph 11`.
 
 ## Credit
 
-VOID, for the disjoint-union step, `check.py` and the Lean files here. The construction is by [Zach Sparks](https://github.com/zpsparks2026/falsifai-c11-shannon-capacity), after Hall, Matthew Protti, and Pjotr Buys, Sven Polak and Jeroen Zuiddam. The recursion goes back to Gao ([arXiv:2607.27869](https://arxiv.org/abs/2607.27869)).
+VOID, for the changes to the code, `check.py` and the Lean files here. The certificate it starts from is by [Zach Sparks](https://github.com/zpsparks2026/falsifai-c11-shannon-capacity), after Hall, Matthew Protti, and Pjotr Buys, Sven Polak and Jeroen Zuiddam. The search could also take tables from [Mustafa Ahmed's certificate](https://github.com/mustafa-sec/shannon-capacity-c11-c13) (MIT, `LICENSE-ahmed-MIT`). The recursion goes back to Gao ([arXiv:2607.27869](https://arxiv.org/abs/2607.27869)).
 
-<sub>AI tools (Anthropic Claude) were used for computation and code.</sub>
+<sub>AI tools (Anthropic Claude) were used for the search, the code, the Lean proof and the text.</sub>

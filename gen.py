@@ -1,82 +1,94 @@
-"""Writes Data.lean from the public certificate (pinned by SHA-256) with 12 isolated words taken out.
-For every table it also writes which label pairs have to be apart, worked out from the last table backwards. Lean checks all of it."""
-import hashlib,json,sys
+"""Writes the Lean files for a code: Tables, Check0 to Check9 and Final. Capacity.lean has to state the same bound.
+python -I gen.py code.txt C11
+For every table it also works out which cell pairs have to be apart, from the last table backwards. Lean checks all of it."""
+import json,sys
 sys.set_int_max_str_digits(0)
-SHA='fd5f79d1a7091ed75ffa046fbf13871e4f02d880528bc4ad7e0c2867490e1f05'
-OUT=[28,90,198,234,342,365,423,461,594,675,783,819]
-raw=open(sys.argv[1],'rb').read();assert hashlib.sha256(raw).hexdigest()==SHA,'other certificate'
-d=json.loads(raw);nodes=d['nodes']
+L=open(sys.argv[1]).read().split('\n');pos=0
+def nxt():
+    global pos;pos+=1;return list(map(int,L[pos-1].split()))
+n=nxt()[0];OUT=nxt()[1:];CH=[];TB=[]
+for _ in range(n):
+    h=nxt();CH.append(h[1:1+h[0]]);t=[[] for _ in range(60)]
+    for _ in range(h[1+h[0]]):r=nxt();t[r[0]].append(r[1:])
+    TB.append(t)
+FREE=59
+for i in range(n):   # rows that use an empty cell weigh nothing
+    if CH[i]:TB[i]=[[r for r in c if all(x==FREE or TB[k][x] for k,x in zip(CH[i],r))] for c in TB[i]]
 dec=lambda w:(w//121,w//11%11,w%11)
-clash=lambda u,v:all((a-b)%11 in(0,1,10) for a,b in zip(dec(u),dec(v)))
-B=[[w for w in c if w not in OUT] for c in d['bases']['v']]
-W={'v':[len(c) for c in B]};T={};E={'v':1};OK={'v':[all(not clash(c[i],c[j]) for i in range(len(c)) for j in range(i)) for c in B]}
-AP={'v':[[a!=b and all(not clash(x,y) for x in B[a] for y in B[b]) for b in range(58)] for a in range(58)]}
-key=lambda x,y:(x,y) if x<=y else (y,x)
-def prod(l):
-    p=1
-    for x in l:p*=x
-    return p
-for q in nodes:
-    ch=q['children'];n=q['name'];E[n]=sum(E[c] for c in ch)
-    t=[[r for r in c if all(W[x][y] for x,y in zip(ch,r))] for c in d['tables'][q['table']]];t+=[[]]*(58-len(t));T[n]=t
-    W[n]=[sum(prod(W[x][y] for x,y in zip(ch,r)) for r in c) for c in t]
-    sep=lambda r,s:any(x!=y and AP[c][x][y] for c,x,y in zip(ch,r,s))
-    AP[n]=[[False]*58 for _ in range(58)]
-    for a in range(58):
-        for b in range(a):AP[n][a][b]=AP[n][b][a]=all(sep(r,s) for r in t[a] for s in t[b])
-    OK[n]=[all(OK[c][x] for r in L for c,x in zip(ch,r)) and all(sep(L[i],L[j]) for i in range(len(L)) for j in range(i)) for L in t]
-root=d['root'];assert OK[root][0]
-D={n:set() for n in E};D[root].add((0,0));checked=0
-for q in reversed(nodes):
-    ch=q['children'];n=q['name'];t=T[n]
-    pairs=[]
-    for a,b in sorted(D[n]):
-        if a==b:
-            for r in t[a]:
-                for c,x in zip(ch,r):assert OK[c][x];D[c].add((x,x))
-            pairs+=[(t[a][i],t[a][j]) for i in range(len(t[a])) for j in range(i)]
+CL=[[all((a-b)%11 in(0,1,10) for a,b in zip(dec(x),dec(y))) for y in range(1331)] for x in range(1331)]
+AP=[];OK=[];key=lambda x,y:(x,y) if x<=y else (y,x)
+def sepf(i):
+    ch=CH[i]
+    if not ch:return lambda r,s:not CL[r[0]][s[0]]
+    return lambda r,s:any(x!=y and key(x,y) in AP[c] for c,x,y in zip(ch,r,s))
+for i in range(n):
+    t=TB[i];sep=sepf(i);use=[a for a in range(59) if t[a]]
+    AP.append({(a,b) for a in use for b in use if a<b and all(sep(r,s) for r in t[a] for s in t[b])})
+    OK.append({59}|{a for a in use if all(x in OK[c] for r in t[a] for c,x in zip(CH[i],r)) and all(sep(t[a][u],t[a][v]) for u in range(len(t[a])) for v in range(u))})
+root=n-1;assert 0 in OK[root]
+D=[set() for _ in range(n)];D[root].add((0,0));cost=[0]*n
+for i in range(n-1,-1,-1):
+    ch=CH[i];t=TB[i];pairs=[]
+    for a,b in sorted(D[i]):
+        if a==b:pairs+=[(t[a][u],t[a][v]) for u in range(len(t[a])) for v in range(u)]
         else:pairs+=[(r,s) for r in t[a] for s in t[b]]
-    checked+=len(pairs);hard=[]
-    def have(r,s):return any(x!=y and key(x,y) in D[c] for c,x,y in zip(ch,r,s))
-    opt=[(r,s,[(c,key(x,y)) for c,x,y in zip(ch,r,s) if x!=y and AP[c][x][y]]) for r,s in pairs]
-    opt.sort(key=lambda o:len(o[2]))
+        if a==b and ch:
+            for r in t[a]:
+                for c,x in zip(ch,r):D[c].add((x,x))
+    cost[i]=len(pairs)
+    if not ch:continue
+    opt=sorted(((r,s,[(c,key(x,y)) for c,x,y in zip(ch,r,s) if x!=y and key(x,y) in AP[c]]) for r,s in pairs),key=lambda o:len(o[2]))
     for r,s,o in opt:
-        assert o
-        if not have(r,s):
-            c,k=max(o,key=lambda z:-len(T[z[0]][z[1][0]])*len(T[z[0]][z[1][1]]) if z[0]!='v' else 1);D[c].add(k)
-M=W[root][0];e=E[root]
-def iroot(n,k):
-    lo,hi=0,1<<(n.bit_length()//k+1)
-    while lo<hi:
-        m=(lo+hi+1)//2
-        if m**k<=n:lo=m
-        else:hi=m-1
-    return lo
-Q=10**30;p=iroot(M*Q**e,e);t=iroot((p+len(OUT)*Q)*(10**20)**3//Q,3)
-while t**3*Q>=(p+len(OUT)*Q)*(10**20)**3:t-=1
-nat=lambda S:sum(1<<(58*a+b) for a,b in S)
+        if not any(k in D[c] for c,k in o):
+            c,k=min(o,key=lambda z:len(TB[z[0]][z[1][0]])*len(TB[z[0]][z[1][1]]));D[c].add(k)
+SC=10**40;Q=10**30
+def weights(p):
+    W=[]
+    for i in range(n):
+        ch=CH[i];w=[]
+        for c in TB[i]:
+            if not ch:w.append(len(c)*Q*SC//p)
+            else:
+                s=0
+                for r in c:
+                    z=1
+                    for k,x in zip(ch,r):z*=W[k][x]
+                    s+=z
+                w.append(s//SC**(len(ch)-1))
+        w[59]=SC;W.append(w)
+    return W
+lo,hi=(148-len(OUT))*Q,(150-len(OUT))*Q
+while hi-lo>1:
+    m=(lo+hi)//2
+    if weights(m)[root][0]>SC:lo=m
+    else:hi=m
+W=weights(lo)
+a,b=0,10**21
+while b-a>1:
+    m=(a+b)//2
+    if m**3*Q<(lo+len(OUT)*Q)*10**60:a=m
+    else:b=m
+num=a;E=[0]*n
+for i in range(n):E[i]=1 if not CH[i] else sum(E[c] for c in CH[i])
 f=lambda x:json.dumps(x,separators=(',',':'))
 HEAD=['','set_option maxRecDepth 1000000','set_option maxHeartbeats 0','set_option exponentiation.threshold 100000','','namespace C11','']
-def write(name,imp,doc,body):
-    open(f'{sys.argv[2]}/{name}.lean','w',encoding='utf-8',newline='\n').write('\n'.join([f'import C11.{i}' for i in imp]+['','/-! Generated by `gen.py`: '+doc+' -/']+HEAD+body+['end C11','']))
-pool=sorted({x for c in B for x in c});lab=lambda c:'nv' if c=='v' else c
-o=['/-- The 270 blocks the tables may use. -/','def POOL : List ℕ := '+f(pool),'','/-- The 12 blocks taken out. -/','def OUT : List ℕ := '+f(OUT),'','def base : List (List ℕ) := '+f(B),'',f'def nv : Nd := ⟨1, {f(W["v"])}, {nat(D["v"])}⟩','']
-for q in nodes:
-    n=q['name'];o+=[f'def t{n} : List (List (List ℕ)) := {f(T[n])}',f'def {n} : Nd := ⟨{E[n]}, {f(W[n])}, {nat(D[n])}⟩','']
-write('Tables',['Core'],'the tables of the public certificate without the 12 isolated blocks.',o)
-def cost(n):
-    c=0
-    for a,b in D[n]:c+=len(T[n][a])*(len(T[n][a])-1)//2 if a==b else len(T[n][a])*len(T[n][b])
-    return c
+def write(name,imp,doc,body):open(f'{sys.argv[2]}/{name}.lean','w',encoding='utf-8',newline='\n').write('\n'.join([f'import C11.{i}' for i in imp]+['','/-! Generated by `gen.py`: '+doc+' -/']+HEAD+body+['end C11','']))
+pool=sorted({r[0] for i in range(n) if not CH[i] for c in TB[i] for r in c})
+o=['/-- The blocks the tables use. -/','def POOL : List ℕ := '+f(pool),'','/-- The isolated blocks, taken out. -/','def OUT : List ℕ := '+f(OUT),'',f'def tNum : ℕ := {lo}',f'def tDen : ℕ := {Q}','']
+for i in range(n):
+    t=TB[i] if CH[i] else [[r[0] for r in c] for c in TB[i]]
+    o+=[f'def t{i} : List (List ({"List ℕ" if CH[i] else "ℕ"})) := {f(t)}',f'def n{i} : Nd := ⟨{E[i]}, {f(W[i])}, {sum(1<<(60*a+b) for a,b in D[i])}⟩','']
+write('Tables',['Core'],'the tables of the code.',o)
 P=[[0,[]] for _ in range(10)]
-for q in sorted(nodes,key=lambda q:-cost(q['name'])):
-    x=min(P,key=lambda x:x[0]);x[0]+=cost(q['name']);x[1].append(q)
-print('pairs per file',[p[0] for p in P])
-for i,(_,l) in enumerate(P):
-    write(f'Check{i}',['Tables'],'part of the table checks, all by the Lean kernel.',[f'theorem c{q["name"]} : chk t{q["name"]} [{", ".join(map(lab,q["children"]))}] {q["name"]} = true := by decide +kernel' for q in l]+[''])
-o=['theorem gnv : Good POOL nv := good_base POOL base nv (by decide +kernel)','']
-for q in nodes:
-    n=q['name'];o+=[f'theorem g{n} : Good POOL {n} := good_step POOL t{n} _ {n}',f'  (by simp only [List.forall_mem_cons, List.not_mem_nil, false_imp_iff, implies_true, and_true]; exact ⟨{", ".join("g"+lab(c) for c in q["children"])}⟩) c{n}','']
-o+=[f'/-- Number of {e}-block words in the final set. -/',f'def M : ℕ := {M}','',f'theorem final : ∃ S : List (List ℕ), S.length = M ∧ (∀ u ∈ S, u.length = {e} ∧ ∀ x ∈ u, x ∈ POOL) ∧ S.Pairwise Apart :=',f'  good_final POOL {root} g{root} (by decide +kernel)','',f'def tNum : ℕ := {p}',f'def tDen : ℕ := {Q}',f'theorem t_pow : tNum ^ {e} ≤ M * tDen ^ {e} := by decide +kernel','theorem t_ge : tDen ≤ tNum := by decide +kernel','',f'def rNum : ℕ := {t}',f'def rDen : ℕ := {10**20}','theorem r_lt : rNum ^ 3 * tDen < (tNum + 12 * tDen) * rDen ^ 3 := by decide +kernel','']
+for i in sorted(range(n),key=lambda i:-cost[i]):
+    if CH[i]:x=min(P,key=lambda x:x[0]);x[0]+=cost[i]+2000;x[1].append(i)
+cs=lambda i:'['+', '.join(f'n{c}' for c in CH[i])+']'
+for k,(_,l) in enumerate(P):write(f'Check{k}',['Tables'],'part of the table checks, all by the Lean kernel.',[f'theorem c{i} : chk t{i} {cs(i)} n{i} = true := by decide +kernel' for i in sorted(l)]+[''])
+o=['theorem t_pos : 0 < tNum := by decide +kernel','theorem z_nonneg : (0 : ℝ) ≤ (tDen : ℝ) / tNum := by positivity','']
+for i in range(n):
+    if not CH[i]:o+=[f'theorem g{i} : Good POOL ((tDen : ℝ) / tNum) n{i} := good_base POOL t_pos t{i} n{i} (by decide +kernel)','']
+    else:o+=[f'theorem g{i} : Good POOL ((tDen : ℝ) / tNum) n{i} := good_step POOL z_nonneg t{i} _ n{i}',f'  (by simp only [List.forall_mem_cons, List.not_mem_nil, false_imp_iff, implies_true, and_true]; exact ⟨{", ".join(f"g{c}" for c in CH[i])}⟩) c{i} (by decide +kernel)','']
+o+=[f'theorem final : ∃ C : List (List (Option ℕ)), 1 < wt ((tDen : ℝ) / tNum) C ∧',f'    (∀ u ∈ C, u.length = {E[root]} ∧ ∀ x, some x ∈ u → x ∈ POOL) ∧ C.Pairwise PApart :=',f'  good_final POOL n{root} g{root} (by decide +kernel) (by decide +kernel)','','theorem t_ge : tDen ≤ tNum := by decide +kernel','',f'def rNum : ℕ := {num}',f'def rDen : ℕ := {10**20}',f'theorem r_lt : rNum ^ 3 * tDen < (tNum + {len(OUT)} * tDen) * rDen ^ 3 := by decide +kernel','']
 write('Final',[f'Check{i}' for i in range(10)],'the tables put together, and the integer comparisons.',o)
-print('rows',sum(len(c) for n in T for c in T[n]),'pairs to check',checked,'words',len(pool),'blocks',e,'bound',str(t)[0]+'.'+str(t)[1:])
+assert f'({num} / 10 ^ 20 : ℝ)' in open(sys.argv[2]+'/Capacity.lean',encoding='utf-8').read(),'Capacity.lean states another bound'
+print(f'{n} tables, {sum(len(c) for t in TB for c in t)} rows, {sum(cost)} pairs to check, {len(pool)} blocks in the pool, {E[root]} places, bound {str(num)[0]}.{str(num)[1:]}')

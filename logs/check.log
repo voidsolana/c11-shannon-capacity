@@ -1,12 +1,7 @@
-certificate valid, labels not trusted: 31 tables, 1609453 row pairs, blocks 71
-their size rebuilt exactly
-words taken out 12 [28, 90, 198, 234, 342, 365, 423, 461, 594, 675, 783, 819]
-set left 39391637920799462243000632468109030127818442501214255520401458973551016818391918990757756788845008462221131498525777792436912339267489990620381214500235
-NEW   Theta(C11) >= 5.295574375693807397313537878048
-OLD   Theta(C11) >  5.295569594446965956176085820352
-beats it (integers): True gain 4.781246841441137e-06
-ceiling 5.3863, sane: True
+VALID  67 tables, 6976 rows, 722256 pairs, 17 isolated words
+Theta(C11) > 5.29559104573602954308
 control base: FAIL final set has a clash
-control table: FAIL final set has a clash
 control row: FAIL final set has a clash
-control root: FAIL final set has a clash
+control iso: FAIL word near an isolated one
+control free: FAIL final set has a clash
+control twin: FAIL final set has a clash

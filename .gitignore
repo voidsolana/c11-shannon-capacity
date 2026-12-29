@@ -1,5 +1,7 @@
 .lake
 work
+__pycache__
+code.txt
 C11/Tables.lean
 C11/Check*.lean
 C11/Final.lean

@@ -2,12 +2,13 @@ import C11.Final
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Combinatorics.SimpleGraph.Circulant
 
-/-! Shannon's disjoint-union step and the bound.
+/-! From a code with free places to the capacity.
 
-`final` gives `M` words of 71 pool blocks, pairwise apart. Joining copies gives such sets of every length `k` with at
-least `T^k / T^71` words, `T ≤ M^(1/71)`. The 12 blocks of `OUT` are not in the pool and are apart from every pool block
-and from each other. Words on `N` blocks that put a pool word on a set `K` of places and an `OUT` block on every other
-place are pairwise apart, so there are at least `(T + 12)^N / T^71` of them. Hence `T + 12 ≤ Θ(C₁₁)^3`. -/
+`final` gives partial words over the pool blocks, pairwise apart, of total weight above 1 at the rate `T` per block.
+Filling the free places and everything after them with shorter sets gives sets of pool words of every length `k` with at
+least `T^k / T^e` words (`seq`). The 17 blocks of `OUT` are not in the pool and are apart from every pool block and from
+each other. Words on `N` blocks that put a pool word on a set `K` of places and an `OUT` block on every other place are
+pairwise apart, so there are at least `(T + 17)^N / T^e` of them (Shannon). Hence `T + 17 ≤ Θ(C₁₁)^3`. -/
 
 set_option maxRecDepth 10000
 
@@ -68,6 +69,11 @@ abbrev Ltr := {x : ℕ // x ∈ POOL}
 
 def Far {k : ℕ} (u v : Fin k → ℕ) : Prop := ∃ i, clash (u i) (v i) = false
 
+/-- Two block words are apart: some place holds blocks that are not confusable. -/
+def Apart : List ℕ → List ℕ → Prop
+  | x :: u, y :: v => clash x y = false ∨ Apart u v
+  | _, _ => False
+
 theorem Apart.far : ∀ {u v : List ℕ}, Apart u v → ∃ i, ∃ h : i < u.length, ∃ h' : i < v.length, clash u[i] v[i] = false
   | x :: u, y :: v, h => by
     rcases h with h | h
@@ -85,36 +91,143 @@ def LIndep (k : ℕ) (S : Finset (Fin k → Ltr)) : Prop := ∀ u ∈ S, ∀ v �
 /-- Lists of pool words of one length, pairwise apart. -/
 def LL (k m : ℕ) : Prop := ∃ S : List (List ℕ), S.length = m ∧ (∀ u ∈ S, u.length = k ∧ ∀ x ∈ u, x ∈ POOL) ∧ S.Pairwise Apart
 
-theorem LL.mul {k m k' m' : ℕ} (h : LL k m) (h' : LL k' m') : LL (k + k') (m * m') := by
-  obtain ⟨S, h1, h2, h3⟩ := h
-  obtain ⟨S', h1', h2', h3'⟩ := h'
-  refine ⟨S.flatMap fun x => S'.map (x ++ ·), ?_, ?_, ?_⟩
-  · simp [List.length_flatMap, h1, h1']
-  · intro u hu
-    obtain ⟨a, ha, hu⟩ := List.mem_flatMap.mp hu
-    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hu
-    refine ⟨by simp [(h2 a ha).1, (h2' b hb).1], fun x hx => ?_⟩
-    rcases List.mem_append.mp hx with hx | hx
-    · exact (h2 a ha).2 x hx
-    · exact (h2' b hb).2 x hx
-  · rw [List.pairwise_flatMap]
-    constructor
-    · intro a _
-      rw [List.pairwise_map]
-      exact h3'.imp fun hab => Apart.right rfl hab
-    · refine h3.imp fun hab u hu v hv => ?_
-      obtain ⟨b, _, rfl⟩ := List.mem_map.mp hu
-      obtain ⟨b', _, rfl⟩ := List.mem_map.mp hv
-      exact hab.left _ _
+/-- Put the letters of `w` on the free places of `u`, the rest of `w` behind. -/
+def fill : List (Option ℕ) → List ℕ → List ℕ
+  | [], w => w
+  | some a :: u, w => a :: fill u w
+  | none :: u, x :: w => x :: fill u w
+  | none :: _, [] => []
 
-theorem LL.pow {k m : ℕ} (h : LL k m) : ∀ q, LL (q * k) (m ^ q)
-  | 0 => ⟨[[]], by simp, by simp, by simp⟩
-  | q + 1 => by
-    have := (LL.pow h q).mul h
-    rwa [← Nat.succ_mul, ← pow_succ] at this
+theorem spec_le : ∀ u : List (Option ℕ), spec u ≤ u.length
+  | [] => by simp [spec]
+  | none :: u => by simp only [spec, List.length_cons]; have := spec_le u; omega
+  | some _ :: u => by simp only [spec, List.length_cons]; have := spec_le u; omega
+
+theorem fill_length : ∀ (u : List (Option ℕ)) (w : List ℕ), u.length ≤ w.length + spec u →
+    (fill u w).length = w.length + spec u
+  | [], w, _ => by simp [fill, spec]
+  | some a :: u, w, h => by
+    simp only [List.length_cons, spec] at h
+    simp only [fill, spec, List.length_cons, fill_length u w (by omega)]
+    omega
+  | none :: u, x :: w, h => by
+    simp only [List.length_cons, spec] at h
+    simp only [fill, spec, List.length_cons, fill_length u w (by omega)]
+    omega
+  | none :: u, [], h => by
+    have := spec_le u
+    simp only [List.length_cons, List.length_nil, spec] at h
+    omega
+
+theorem fill_mem {P : List ℕ} : ∀ (u : List (Option ℕ)) (w : List ℕ), (∀ x, some x ∈ u → x ∈ P) → (∀ x ∈ w, x ∈ P) →
+    ∀ x ∈ fill u w, x ∈ P
+  | [], _, _, hw => hw
+  | some a :: u, w, hu, hw => by
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact hu _ (by simp)
+    · exact fill_mem u w (fun y hy => hu y (by simp [hy])) hw x hx
+  | none :: u, y :: w, hu, hw => by
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact hw _ (by simp)
+    · exact fill_mem u w (fun z hz => hu z (by simp [hz])) (fun z hz => hw z (by simp [hz])) x hx
+  | none :: _, [], _, _ => by simp [fill]
+
+/-- Same partial word, different fillings. -/
+theorem fill_apart_same : ∀ (u : List (Option ℕ)) {w w' : List ℕ}, u.length ≤ w.length + spec u → w.length = w'.length →
+    Apart w w' → Apart (fill u w) (fill u w')
+  | [], _, _, _, _, h => h
+  | some a :: u, w, w', hl, he, h => by
+    simp only [List.length_cons, spec] at hl
+    exact Or.inr (fill_apart_same u (by omega) he h)
+  | none :: u, x :: w, y :: w', hl, he, h => by
+    simp only [List.length_cons, spec] at hl he
+    rcases h with h | h
+    · exact Or.inl h
+    · exact Or.inr (fill_apart_same u (by omega) (by omega) h)
+  | none :: _, [], _, _, _, h => by simp [Apart] at h
+  | none :: _, _ :: _, [], _, _, h => by simp [Apart] at h
+
+/-- Different partial words, any fillings that reach the end. -/
+theorem fill_apart : ∀ {u v : List (Option ℕ)} {w w' : List ℕ}, u.length ≤ w.length + spec u →
+    v.length ≤ w'.length + spec v → PApart u v → Apart (fill u w) (fill v w')
+  | x :: u, y :: v, w, w', h1, h2, h => by
+    have s1 := spec_le u
+    have s2 := spec_le v
+    rcases h with ⟨a, b, rfl, rfl, hab⟩ | h
+    · exact Or.inl hab
+    · cases x with
+      | some a =>
+        simp only [List.length_cons, spec] at h1
+        cases y with
+        | some b =>
+          simp only [List.length_cons, spec] at h2
+          exact Or.inr (fill_apart (by omega) (by omega) h)
+        | none =>
+          simp only [List.length_cons, spec] at h2
+          cases w' with
+          | nil => simp only [List.length_nil] at h2; omega
+          | cons q w' =>
+            simp only [List.length_cons] at h2
+            exact Or.inr (fill_apart (by omega) (by omega) h)
+      | none =>
+        simp only [List.length_cons, spec] at h1
+        cases w with
+        | nil => simp only [List.length_nil] at h1; omega
+        | cons p w =>
+          simp only [List.length_cons] at h1
+          cases y with
+          | some b =>
+            simp only [List.length_cons, spec] at h2
+            exact Or.inr (fill_apart (by omega) (by omega) h)
+          | none =>
+            simp only [List.length_cons, spec] at h2
+            cases w' with
+            | nil => simp only [List.length_nil] at h2; omega
+            | cons q w' =>
+              simp only [List.length_cons] at h2
+              exact Or.inr (fill_apart (by omega) (by omega) h)
+  | [], _, _, _, _, _, h => by simp [PApart] at h
+  | _ :: _, [], _, _, _, _, h => by simp [PApart] at h
+
+theorem not_papart_of_spec : ∀ {u v : List (Option ℕ)}, spec u = 0 → ¬ PApart u v
+  | [], _, _, h => by simp [PApart] at h
+  | none :: u, y :: v, hs, h => by
+    rcases h with ⟨a, b, h1, _⟩ | h
+    · simp at h1
+    · exact not_papart_of_spec (u := u) (by simpa [spec] using hs) h
+  | some _ :: _, _, hs, _ => by simp [spec] at hs
+  | none :: _, [], _, h => by simp [PApart] at h
+
+/-- In a code of weight above 1 every word fixes a block. -/
+theorem spec_pos {z : ℝ} {C : List (List (Option ℕ))} (hC : C.Pairwise PApart) (hw : 1 < wt z C) :
+    ∀ u ∈ C, 0 < spec u := by
+  intro u hu
+  rcases Nat.eq_zero_or_pos (spec u) with h0 | h
+  swap
+  · exact h
+  exfalso
+  obtain ⟨l, r, rfl⟩ := List.append_of_mem hu
+  rw [List.pairwise_append] at hC
+  have hr : r = [] := by
+    rcases r with _ | ⟨v, r⟩
+    · rfl
+    · exact absurd ((List.pairwise_cons.mp hC.2.1).1 v (by simp)) (not_papart_of_spec h0)
+  have hl : l = [] := by
+    rcases l with _ | ⟨v, l⟩
+    · rfl
+    · exact absurd (hC.2.2 v (by simp) u (by simp)).symm (not_papart_of_spec h0)
+  subst hr hl
+  simp [wt, h0] at hw
+
+theorem wt_attach (z : ℝ) (C : List (List (Option ℕ))) : wt z C = (C.attach.map fun u => z ^ spec u.1).sum := by
+  unfold wt
+  rw [← List.attach_map_subtype_val C, List.map_map]
+  simp [Function.comp_def]
 
 theorem LL.pad (r : ℕ) : LL r 1 :=
-  ⟨[List.replicate r 7], rfl, fun u hu => by
+  ⟨[List.replicate r (POOL.headD 0)], rfl, fun u hu => by
     rw [List.mem_singleton] at hu
     subst hu
     exact ⟨by simp, fun x hx => by rw [List.eq_of_mem_replicate hx]; decide +kernel⟩, by simp⟩
@@ -147,31 +260,80 @@ theorem LL.finset {k m : ℕ} (h : LL k m) : ∃ S : Finset (Fin k → Ltr), LIn
     exact hp.forall (List.mem_toFinset.mp hu) (List.mem_toFinset.mp hv) hne
   · rw [List.toFinset_card_of_nodup hnd, List.length_map, List.length_attach, h1]
 
-/-- Pool words of every length `k`, at least `T^k / T^71` of them. -/
-theorem seq {T : ℝ} (hT : 1 ≤ T) (hM : T ^ 71 ≤ (M : ℝ)) (k : ℕ) :
-    ∃ S : Finset (Fin k → Ltr), LIndep k S ∧ T ^ k ≤ T ^ 71 * (S.card : ℝ) := by
-  have h0 : LL 71 M := final
-  have h : LL (k / 71 * 71 + k % 71) (M ^ (k / 71) * 1) := (h0.pow _).mul (LL.pad _)
-  rw [Nat.div_add_mod', mul_one] at h
+/-- A code of weight above 1 gives pool words of every length `k`, at least `T^k / T^e` of them. -/
+theorem LL_of_code {T : ℝ} (hT : 1 ≤ T) {e : ℕ} {C : List (List (Option ℕ))} (hw : 1 < wt T⁻¹ C)
+    (hC : ∀ u ∈ C, u.length = e ∧ ∀ x, some x ∈ u → x ∈ POOL) (hp : C.Pairwise PApart) :
+    ∀ k, ∃ m, LL k m ∧ T ^ k ≤ T ^ e * (m : ℝ) := by
+  have hT0 : 0 < T := by linarith
+  have hpos := spec_pos hp hw
+  intro k
+  induction k using Nat.strong_induction_on with
+  | _ k ih =>
+    by_cases hk : k < e
+    · exact ⟨1, LL.pad k, by simpa using pow_le_pow_right₀ hT hk.le⟩
+    push Not at hk
+    have hs : ∀ u ∈ C, spec u ≤ k := fun u hu => (spec_le u).trans ((hC u hu).1.le.trans hk)
+    have hst : ∀ u : {u // u ∈ C}, ∃ S : List (List ℕ),
+        (∀ w ∈ S, w.length = k - spec u.1 ∧ ∀ x ∈ w, x ∈ POOL) ∧ S.Pairwise Apart ∧
+        T ^ (k - spec u.1) ≤ T ^ e * (S.length : ℝ) := by
+      intro u
+      obtain ⟨m, ⟨S, h1, h2, h3⟩, h4⟩ := ih (k - spec u.1) (by have := hpos u.1 u.2; have := hs u.1 u.2; omega)
+      exact ⟨S, h2, h3, by rw [h1]; exact h4⟩
+    choose S hS1 hS2 hS3 using hst
+    have hlen : ∀ u : {u // u ∈ C}, ∀ w ∈ S u, u.1.length ≤ w.length + spec u.1 := by
+      intro u w hw
+      have := (hS1 u w hw).1; have := (hC u.1 u.2).1; have := hs u.1 u.2
+      omega
+    refine ⟨_, ⟨C.attach.flatMap fun u => (S u).map (fill u.1), rfl, ?_, ?_⟩, ?_⟩
+    · intro x hx
+      obtain ⟨u, _, hx⟩ := List.mem_flatMap.mp hx
+      obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hx
+      refine ⟨?_, fill_mem _ _ (hC u.1 u.2).2 (hS1 u w hw).2⟩
+      rw [fill_length _ _ (hlen u w hw), (hS1 u w hw).1]
+      have := hs u.1 u.2
+      omega
+    · rw [List.pairwise_flatMap]
+      constructor
+      · intro u _
+        rw [List.pairwise_map]
+        refine (hS2 u).imp_of_mem fun {w w'} h h' hww => ?_
+        exact fill_apart_same _ (hlen u w h) ((hS1 u w h).1.trans (hS1 u w' h').1.symm) hww
+      · have hp' : C.attach.Pairwise fun u v => PApart u.1 v.1 := by
+          rw [← List.pairwise_map (f := Subtype.val) (R := PApart), List.attach_map_subtype_val]
+          exact hp
+        refine hp'.imp fun {u v} huv x hx y hy => ?_
+        obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hx
+        obtain ⟨w', hw', rfl⟩ := List.mem_map.mp hy
+        exact fill_apart (hlen u w hw) (hlen v w' hw') huv
+    · rw [List.length_flatMap, Nat.cast_list_sum, List.map_map, ← List.sum_map_mul_left]
+      have h1 : T ^ k ≤ (C.attach.map fun u => T ^ (k - spec u.1)).sum := by
+        have h2 : (C.attach.map fun u => T ^ (k - spec u.1)).sum = T ^ k * wt T⁻¹ C := by
+          rw [wt_attach, ← List.sum_map_mul_left]
+          congr 1
+          refine List.map_congr_left fun u _ => ?_
+          rw [inv_pow, pow_sub₀ _ hT0.ne' (hs u.1 u.2)]
+        rw [h2]
+        exact le_mul_of_one_le_right (pow_nonneg hT0.le _) hw.le
+      refine h1.trans (List.sum_le_sum fun u _ => ?_)
+      simpa using hS3 u
+
+theorem seq {T : ℝ} (hT : 1 ≤ T) {e : ℕ} {C : List (List (Option ℕ))} (hw : 1 < wt T⁻¹ C)
+    (hC : ∀ u ∈ C, u.length = e ∧ ∀ x, some x ∈ u → x ∈ POOL) (hp : C.Pairwise PApart) (k : ℕ) :
+    ∃ S : Finset (Fin k → Ltr), LIndep k S ∧ T ^ k ≤ T ^ e * (S.card : ℝ) := by
+  obtain ⟨m, h, hm⟩ := LL_of_code hT hw hC hp k
   obtain ⟨S, hS, hc⟩ := h.finset
-  refine ⟨S, hS, ?_⟩
-  have hT0 : 0 ≤ T := by linarith
-  have e : T ^ k = T ^ (k % 71) * (T ^ 71) ^ (k / 71) := by
-    rw [← pow_mul, ← pow_add, Nat.mod_add_div]
-  rw [hc, e, Nat.cast_pow]
-  exact mul_le_mul (pow_le_pow_right₀ hT (Nat.mod_lt _ (by norm_num)).le) (pow_le_pow_left₀ (pow_nonneg hT0 _) hM _)
-    (by positivity) (by positivity)
+  exact ⟨S, hS, by rw [hc]; exact hm⟩
 
-/-! ### The 12 outside blocks -/
+/-! ### The 17 outside blocks -/
 
-/-- One of the 12 blocks. -/
-def outVal (b : Fin 12) : ℕ := OUT.getD b.val 0
+/-- One of the 17 blocks. -/
+def outVal (b : Fin 17) : ℕ := OUT.getD b.val 0
 
-theorem out_facts : (∀ b : Fin 12, outVal b ∉ POOL ∧ ∀ x ∈ POOL, clash (outVal b) x = false) ∧
-    ∀ b b' : Fin 12, b ≠ b' → clash (outVal b) (outVal b') = false := by
+theorem out_facts : (∀ b : Fin 17, outVal b ∉ POOL ∧ ∀ x ∈ POOL, clash (outVal b) x = false) ∧
+    ∀ b b' : Fin 17, b ≠ b' → clash (outVal b) (outVal b') = false := by
   decide +kernel
 
-theorem outVal_inj {b b' : Fin 12} (h : outVal b = outVal b') : b = b' := by
+theorem outVal_inj {b b' : Fin 17} (h : outVal b = outVal b') : b = b' := by
   by_contra hne
   have := out_facts.2 b b' hne
   rw [h, clash_refl] at this
@@ -181,28 +343,28 @@ section mix
 variable {N : ℕ}
 
 /-- A pool word on the places of `K`, an outside block on every other place. -/
-noncomputable def mixMk (K : Finset (Fin N)) (s : Fin K.card → Ltr) (c : {i // i ∉ K} → Fin 12) : Fin N → ℕ :=
+noncomputable def mixMk (K : Finset (Fin N)) (s : Fin K.card → Ltr) (c : {i // i ∉ K} → Fin 17) : Fin N → ℕ :=
   fun i => if h : i ∈ K then (s (K.equivFin ⟨i, h⟩)).1 else outVal (c ⟨i, h⟩)
 
-theorem mixMk_mem_pool (K : Finset (Fin N)) (s : Fin K.card → Ltr) (c : {i // i ∉ K} → Fin 12) (i : Fin N) :
+theorem mixMk_mem_pool (K : Finset (Fin N)) (s : Fin K.card → Ltr) (c : {i // i ∉ K} → Fin 17) (i : Fin N) :
     mixMk K s c i ∈ POOL ↔ i ∈ K := by
   unfold mixMk
   by_cases h : i ∈ K
   · simp only [h, dite_true, iff_true]; exact (s _).2
   · simp only [h, dite_false, iff_false]; exact (out_facts.1 _).1
 
-theorem mixMk_at (K : Finset (Fin N)) (s : Fin K.card → Ltr) (c : {i // i ∉ K} → Fin 12) (r : Fin K.card) :
+theorem mixMk_at (K : Finset (Fin N)) (s : Fin K.card → Ltr) (c : {i // i ∉ K} → Fin 17) (r : Fin K.card) :
     mixMk K s c (K.equivFin.symm r).1 = (s r).1 := by
   unfold mixMk
   have h : (K.equivFin.symm r).1 ∈ K := (K.equivFin.symm r).2
   simp only [h, dite_true, Subtype.coe_eta, Equiv.apply_symm_apply]
 
-theorem mixMk_off (K : Finset (Fin N)) (s : Fin K.card → Ltr) (c : {i // i ∉ K} → Fin 12) (j : {i // i ∉ K}) :
+theorem mixMk_off (K : Finset (Fin N)) (s : Fin K.card → Ltr) (c : {i // i ∉ K} → Fin 17) (j : {i // i ∉ K}) :
     mixMk K s c j.1 = outVal (c j) := by
   unfold mixMk
   simp only [j.2, dite_false, Subtype.coe_eta]
 
-theorem mixMk_sep_same {K : Finset (Fin N)} {s₁ s₂ : Fin K.card → Ltr} {c₁ c₂ : {i // i ∉ K} → Fin 12}
+theorem mixMk_sep_same {K : Finset (Fin N)} {s₁ s₂ : Fin K.card → Ltr} {c₁ c₂ : {i // i ∉ K} → Fin 17}
     (hind : s₁ ≠ s₂ → Far (fun r => (s₁ r).1) fun r => (s₂ r).1) (hne : mixMk K s₁ c₁ ≠ mixMk K s₂ c₂) :
     Far (mixMk K s₁ c₁) (mixMk K s₂ c₂) := by
   by_cases hss : s₁ = s₂
@@ -219,7 +381,7 @@ theorem mixMk_sep_same {K : Finset (Fin N)} {s₁ s₂ : Fin K.card → Ltr} {c�
     exact hr
 
 theorem mixMk_sep_diff {K₁ K₂ : Finset (Fin N)} (s₁ : Fin K₁.card → Ltr) (s₂ : Fin K₂.card → Ltr)
-    (c₁ : {i // i ∉ K₁} → Fin 12) (c₂ : {i // i ∉ K₂} → Fin 12) (hK : K₁ ≠ K₂) :
+    (c₁ : {i // i ∉ K₁} → Fin 17) (c₂ : {i // i ∉ K₂} → Fin 17) (hK : K₁ ≠ K₂) :
     Far (mixMk K₁ s₁ c₁) (mixMk K₂ s₂ c₂) := by
   obtain ⟨i, hi⟩ : ∃ i, ¬ (i ∈ K₁ ↔ i ∈ K₂) := by
     by_contra h
@@ -239,7 +401,7 @@ theorem mixMk_sep_diff {K₁ K₂ : Finset (Fin N)} (s₁ : Fin K₁.card → Lt
     exact (out_facts.1 _).2 _ ((mixMk_mem_pool K₂ s₂ c₂ i).mpr h2)
 
 theorem mixMk_inj (K : Finset (Fin N)) :
-    Function.Injective fun p : (Fin K.card → Ltr) × ({i // i ∉ K} → Fin 12) => mixMk K p.1 p.2 := by
+    Function.Injective fun p : (Fin K.card → Ltr) × ({i // i ∉ K} → Fin 17) => mixMk K p.1 p.2 := by
   rintro ⟨s, c⟩ ⟨s', c'⟩ h
   simp only at h
   have hs : s = s' := by
@@ -256,7 +418,7 @@ theorem mixMk_inj (K : Finset (Fin N)) :
 
 /-- All mixed words with pool part on `K`, the pool words of length `k` taken from `SS k`. -/
 noncomputable def mixPiece (SS : (k : ℕ) → Finset (Fin k → Ltr)) (K : Finset (Fin N)) : Finset (Fin N → ℕ) :=
-  (SS K.card ×ˢ (Finset.univ : Finset ({i // i ∉ K} → Fin 12))).image fun p => mixMk K p.1 p.2
+  (SS K.card ×ˢ (Finset.univ : Finset ({i // i ∉ K} → Fin 17))).image fun p => mixMk K p.1 p.2
 
 noncomputable def mixBig (SS : (k : ℕ) → Finset (Fin k → Ltr)) : Finset (Fin N → ℕ) :=
   (Finset.univ : Finset (Finset (Fin N))).biUnion (mixPiece SS)
@@ -277,7 +439,7 @@ theorem card_compl_sub (K : Finset (Fin N)) : Fintype.card {i // i ∉ K} = N - 
   rw [Fintype.card_subtype_compl, Fintype.card_coe, Fintype.card_fin]
 
 theorem mixBig_card (SS : (k : ℕ) → Finset (Fin k → Ltr)) :
-    (mixBig (N := N) SS).card = ∑ K : Finset (Fin N), (SS K.card).card * 12 ^ (N - K.card) := by
+    (mixBig (N := N) SS).card = ∑ K : Finset (Fin N), (SS K.card).card * 17 ^ (N - K.card) := by
   unfold mixBig
   rw [Finset.card_biUnion]
   · refine Finset.sum_congr rfl fun K _ => ?_
@@ -348,37 +510,38 @@ end mix
 
 /-! ### The bound -/
 
-theorem capacity_gt {T : ℝ} (hT : 1 ≤ T) (hM : T ^ 71 ≤ (M : ℝ)) {R : ℝ} (hR : 0 < R) (hR3 : R ^ 3 < T + 12) :
-    R < shannonCapacityC11 := by
-  choose SS hSS hb using seq hT hM
+theorem capacity_gt {T : ℝ} (hT : 1 ≤ T) {e : ℕ} {C : List (List (Option ℕ))} (hw : 1 < wt T⁻¹ C)
+    (hC : ∀ u ∈ C, u.length = e ∧ ∀ x, some x ∈ u → x ∈ POOL) (hp : C.Pairwise PApart) {R : ℝ} (hR : 0 < R)
+    (hR3 : R ^ 3 < T + 17) : R < shannonCapacityC11 := by
+  choose SS hSS hb using seq hT hw hC hp
   have hT0 : 0 < T := lt_of_lt_of_le one_pos hT
-  have hTn : 0 < T ^ 71 := pow_pos hT0 _
+  have hTn : 0 < T ^ e := pow_pos hT0 _
   have hR30 : 0 < R ^ 3 := pow_pos hR 3
-  set a : ℝ := (T + 12) / R ^ 3
+  set a : ℝ := (T + 17) / R ^ 3
   have ha : 1 < a := (one_lt_div hR30).mpr hR3
-  obtain ⟨N, hN⟩ := pow_unbounded_of_one_lt (T ^ 71) ha
+  obtain ⟨N, hN⟩ := pow_unbounded_of_one_lt (T ^ e) ha
   have hNpos : 0 < N := by
     rcases Nat.eq_zero_or_pos N with h | h
     · rw [h, pow_zero] at hN
       exact absurd hN (not_lt.mpr (one_le_pow₀ hT))
     · exact h
   obtain ⟨hind, hcard⟩ := mixBig_letters (N := N) SS hSS
-  have hsum : (T + 12) ^ N ≤ T ^ 71 * ((mixBig (N := N) SS).card : ℝ) := by
+  have hsum : (T + 17) ^ N ≤ T ^ e * ((mixBig (N := N) SS).card : ℝ) := by
     rw [mixBig_card, Nat.cast_sum, Finset.mul_sum]
-    have key := Finset.sum_pow_mul_eq_add_pow T 12 (Finset.univ : Finset (Fin N))
+    have key := Finset.sum_pow_mul_eq_add_pow T 17 (Finset.univ : Finset (Fin N))
     rw [Finset.powerset_univ, Finset.card_univ, Fintype.card_fin] at key
     rw [← key]
     refine Finset.sum_le_sum fun K _ => ?_
     push_cast
-    have h2 : (0 : ℝ) ≤ 12 ^ (N - K.card) := by positivity
-    calc T ^ K.card * 12 ^ (N - K.card) ≤ (T ^ 71 * ((SS K.card).card : ℝ)) * 12 ^ (N - K.card) :=
+    have h2 : (0 : ℝ) ≤ 17 ^ (N - K.card) := by positivity
+    calc T ^ K.card * 17 ^ (N - K.card) ≤ (T ^ e * ((SS K.card).card : ℝ)) * 17 ^ (N - K.card) :=
           mul_le_mul_of_nonneg_right (hb K.card) h2
-      _ = T ^ 71 * (((SS K.card).card : ℝ) * 12 ^ (N - K.card)) := by ring
+      _ = T ^ e * (((SS K.card).card : ℝ) * 17 ^ (N - K.card)) := by ring
   have hlt : R ^ (N * 3) < (((mixBig (N := N) SS).image mixEnc).card : ℝ) := by
     rw [hcard]
-    have e1 : (T + 12) ^ N = a ^ N * (R ^ 3) ^ N := by
-      rw [← mul_pow, show a * R ^ 3 = T + 12 from div_mul_cancel₀ _ hR30.ne']
-    have h3 : T ^ 71 * (R ^ 3) ^ N < a ^ N * (R ^ 3) ^ N := mul_lt_mul_of_pos_right hN (pow_pos hR30 N)
+    have e1 : (T + 17) ^ N = a ^ N * (R ^ 3) ^ N := by
+      rw [← mul_pow, show a * R ^ 3 = T + 17 from div_mul_cancel₀ _ hR30.ne']
+    have h3 : T ^ e * (R ^ 3) ^ N < a ^ N * (R ^ 3) ^ N := mul_lt_mul_of_pos_right hN (pow_pos hR30 N)
     rw [← e1] at h3
     have h5 := lt_of_mul_lt_mul_left (lt_of_lt_of_le h3 hsum) hTn.le
     rwa [← pow_mul, mul_comm 3 N] at h5
@@ -389,19 +552,18 @@ theorem capacity_gt {T : ℝ} (hT : 1 ≤ T) (hM : T ^ 71 ≤ (M : ℝ)) {R : �
   rw [← Real.rpow_natCast, ← Real.rpow_mul hR.le, mul_inv_cancel₀ hd'.ne', Real.rpow_one] at hroot
   exact lt_of_lt_of_le hroot (le_ciSup capacity_bddAbove ⟨N * 3, hd⟩)
 
-/-- **The Shannon capacity of the 11-cycle is above 5.29557437569380739731.** -/
-theorem c11_bound : (529557437569380739731 / 10 ^ 20 : ℝ) < shannonCapacityC11 := by
+/-- **The Shannon capacity of the 11-cycle is above 5.29559104573602954308.** -/
+theorem c11_bound : (529559104573602954308 / 10 ^ 20 : ℝ) < shannonCapacityC11 := by
   have hD : (0 : ℝ) < tDen := by norm_num [tDen]
   have hT : (1 : ℝ) ≤ (tNum : ℝ) / tDen := (one_le_div hD).mpr (by exact_mod_cast t_ge)
-  have hM : ((tNum : ℝ) / tDen) ^ 71 ≤ (M : ℝ) := by
-    rw [div_pow, div_le_iff₀ (pow_pos hD _)]
-    exact_mod_cast t_pow
-  refine capacity_gt hT hM (by norm_num) ?_
-  have h : (rNum : ℝ) ^ 3 * tDen < (tNum + 12 * tDen) * (rDen : ℝ) ^ 3 := by exact_mod_cast r_lt
-  have hr : (529557437569380739731 / 10 ^ 20 : ℝ) = (rNum : ℝ) / rDen := by norm_num [rNum, rDen]
+  obtain ⟨C, hw, hC, hp⟩ := final
+  have hi : ((tNum : ℝ) / tDen)⁻¹ = (tDen : ℝ) / tNum := inv_div _ _
+  refine capacity_gt hT (by rw [hi]; exact hw) hC hp (by norm_num) ?_
+  have h : (rNum : ℝ) ^ 3 * tDen < (tNum + 17 * tDen) * (rDen : ℝ) ^ 3 := by exact_mod_cast r_lt
+  have hr : (529559104573602954308 / 10 ^ 20 : ℝ) = (rNum : ℝ) / rDen := by norm_num [rNum, rDen]
   have hrD : (0 : ℝ) < (rDen : ℝ) ^ 3 := by norm_num [rDen]
   rw [hr, div_pow, div_lt_iff₀ hrD]
-  have e : ((tNum : ℝ) / tDen + 12) * (rDen : ℝ) ^ 3 = (tNum + 12 * tDen) * (rDen : ℝ) ^ 3 / tDen := by
+  have e : ((tNum : ℝ) / tDen + 17) * (rDen : ℝ) ^ 3 = (tNum + 17 * tDen) * (rDen : ℝ) ^ 3 / tDen := by
     field_simp
   rw [e, lt_div_iff₀ hD]
   exact h
